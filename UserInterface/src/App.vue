@@ -1,9 +1,21 @@
 <script setup lang="ts">
 import { onMounted, watch } from 'vue'
 import { sendNative, onNativeMessage } from './native'
+import { isSameGameDirectory } from './components/downloads/format'
 import { javaList, selectedJava, scanning, hasScanned, games, scanningGames, gamePath, accounts, notification, accountBusy, selectedGame, selectedAccount, launching, gameRunning, launchStage, downloadSource } from './stores/store'
 // 国际化：当前语言（后端错误消息随语言同步）
 import { locale } from './stores/locale'
+import {
+  handleGameDownloadCancelled,
+  handleGameDownloadCompleted,
+  handleGameDownloadFailed,
+  handleGameDownloadProgress,
+  handleGameDownloadStarted,
+  handleGameDownloadState,
+  handleGameVersionList,
+  handleGameVersionListError,
+  requestDownloadState,
+} from './stores/downloads'
 import TitleBar from './components/Controls/TitleBar.vue';
 import Notification from './components/Controls/Notification.vue';
 import Toast from './components/Controls/Toast.vue';
@@ -97,6 +109,45 @@ onMounted(async () => {
     gameRunning.value = false
   })
 
+  // 游戏下载：版本列表与任务消息统一归并到 stores/downloads。
+  onNativeMessage('game-version-list', (payload) => {
+    handleGameVersionList(payload)
+  })
+
+  onNativeMessage('game-version-list-error', (payload) => {
+    handleGameVersionListError(payload)
+  })
+
+  onNativeMessage('game-download-started', (payload) => {
+    handleGameDownloadStarted(payload)
+  })
+
+  onNativeMessage('game-download-progress', (payload) => {
+    handleGameDownloadProgress(payload)
+  })
+
+  onNativeMessage('game-download-completed', (payload) => {
+    const accepted = handleGameDownloadCompleted(payload)
+    // 只刷新当前游戏目录：按归一化路径比较（尾部分隔符、斜杠方向、Windows 大小写），
+    // 不同时不能覆盖 gamePath，也不发送扫描。
+    if (accepted && isSameGameDirectory(payload.path, gamePath.value)) {
+      scanningGames.value = true
+      sendNative('scan-games', { path: gamePath.value })
+    }
+  })
+
+  onNativeMessage('game-download-failed', (payload) => {
+    handleGameDownloadFailed(payload)
+  })
+
+  onNativeMessage('game-download-cancelled', (payload) => {
+    handleGameDownloadCancelled(payload)
+  })
+
+  onNativeMessage('game-download-state', (payload) => {
+    handleGameDownloadState(payload)
+  })
+
   scanning.value = true
   // 等两帧再发消息：后端收到首条消息才把窗口从屏幕外移回中央，
   // 早于首帧显示会露出 WebView2 首帧之前的不透明黑底（实测约 1.5 秒）
@@ -108,6 +159,8 @@ onMounted(async () => {
   sendNative('scan-java')
   sendNative('scan-games', { path: gamePath.value })
   sendNative('list-accounts')
+  // 补全可能仍在进行的下载任务与最近终态（应用重启/页面重新加载后）
+  requestDownloadState()
 })
 </script>
 

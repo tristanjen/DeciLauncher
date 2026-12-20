@@ -6,6 +6,8 @@ using System.Text.Json;
 using Photino.NET;
 // 下载管理（下载源偏好：BMCLAPI 镜像开关）
 using MinecraftLaunch;
+// 下载模块：默认游戏目录解析等共用纯函数
+using DeciLauncher.Downloading;
 
 namespace DeciLauncher;
 
@@ -186,14 +188,37 @@ partial class Program
                         return;
                     }
 
+                    // ---- 游戏下载：版本列表 / 开始 / 取消 / 状态快照 ----
+                    if (type == "list-game-versions")
+                    {
+                        HandleListGameVersions(window, root);
+                        return;
+                    }
+                    if (type == "start-game-download")
+                    {
+                        HandleStartGameDownload(window, root);
+                        return;
+                    }
+                    if (type == "cancel-game-download")
+                    {
+                        HandleCancelGameDownload(root);
+                        return;
+                    }
+                    if (type == "get-game-download-state")
+                    {
+                        HandleGetGameDownloadState(window, root);
+                        return;
+                    }
+
                     // ---- 设置下载源偏好（前端启动/切换时同步，控制库的 BMCLAPI 镜像开关） ----
                     if (type == "set-download-source")
                     {
                         var source = root.TryGetProperty("source", out var ds) ? ds.GetString() ?? "" : "";
-                        // mirror：尽量使用镜像源（BMCLAPI CDN）
-                        // official-first：优先官方源、加载缓慢时换镜像 —— 自动回退依赖下载功能
-                        //   （待下载任务落地时实现超时/失败回退，现阶段等价于 official）
-                        // official：尽量使用官方源
+                        // mirror（默认）：BMCLAPI 镜像优先，失败回退官方源
+                        // official-first：官方源优先，失败回退镜像
+                        // official：仅使用官方源
+                        // 新的下载流程使用 start/list 请求自带的 source 快照，不读取这个全局开关；
+                        // 这里同步库的全局开关，只为仍依赖 DownloadManager 的其他调用保持一致。
                         DownloadManager.IsEnableMirror = source == "mirror";
                         return;
                     }
@@ -210,6 +235,8 @@ partial class Program
                             lock (CtsLock)
                                 LaunchCts.Cancel();
                         }
+                        // 下载：请求取消并有界等待清理（最多约 3 秒，不会永久阻塞窗口关闭）
+                        ShutdownDownloads();
                         window.Close();
                         return;
                     }
@@ -236,20 +263,8 @@ partial class Program
                     {
                         var gamePath = root.TryGetProperty("path", out var p) ? p.GetString() ?? "" : "";
                         if (string.IsNullOrEmpty(gamePath))
-                        {
-                            // 便携优先：可执行文件旁存在 .minecraft 时使用它（Windows/Linux 便携运行）
-                            var portable = Path.Combine(AppContext.BaseDirectory, ".minecraft");
-                            if (Directory.Exists(portable))
-                                gamePath = portable;
-                            else if (OperatingSystem.IsMacOS())
-                                // macOS .app 的可执行文件位于 Contents/MacOS 内，
-                                // 不能把游戏目录放进 bundle；默认使用 ~/.decilc/.minecraft
-                                gamePath = Path.Combine(
-                                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                                    ".decilc", ".minecraft");
-                            else
-                                gamePath = portable;
-                        }
+                            // 共用默认目录解析：便携（exe 旁 .minecraft 已存在）优先；macOS 回退 ~/.decilc/.minecraft
+                            gamePath = DownloadPaths.DefaultGameDirectory();
                         ScanGames(window, gamePath);
                         return;
                     }

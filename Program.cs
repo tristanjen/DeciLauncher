@@ -89,10 +89,10 @@ partial class Program
             settings.MaxThread = 64;
             settings.MaxFragment = 32;
             settings.MaxRetryCount = 4;
-            // 下载源默认「优先官方源」：BMCLAPI 镜像开关默认关闭，
-            // 前端启动后按用户偏好（set-download-source 消息）覆盖；
-            // 默认值与前端 stores/downloadSource.ts 的 DEFAULT_SOURCE 保持一致
-            settings.IsEnableMirror = false;
+            // 下载源默认「BMCLAPI 镜像优先」：与前端 stores/downloadSource.ts 的默认 source (mirror) 一致；
+            // 前端启动后按用户偏好（set-download-source 消息）覆盖。
+            // 注意：新下载流程为每个请求显式传入 source 快照，不依赖该全局开关。
+            settings.IsEnableMirror = true;
             settings.IsEnableFragment = false;
             // 版本号单一来源：csproj <Version> → 程序集 InformationalVersion（+commitHash 已截断）
             settings.UserAgent = $"DeciLauncher/{AppVersion}";
@@ -226,6 +226,9 @@ partial class Program
         var window = BuildWindow(AppendOpaqueFlag(appUrl, opaque), scale, opaque);
         Log.Info($"[Window] 窗口已创建（{(opaque ? "不透明回退" : "透明")}模式{opaqueSource}）");
 
+        // 初始化下载协调器（全应用单任务），并清理默认游戏目录中遗留的暂存任务目录
+        InitializeDownloads(window);
+
         // 启动日志（文件 + DEBUG 控制台）
         Log.Info($"Deci Launcher v{AppVersion} started");
 
@@ -259,6 +262,9 @@ partial class Program
 
         // 阻塞主线程，等待窗口关闭（进入消息循环）
         window.WaitForClose();
+
+        // 窗口关闭（含 OS 级关闭）时取消进行中的下载并有界等待清理（最多约 3 秒，不会挂住窗口）
+        ShutdownDownloads();
 
         // 兜底清理：OS 级关闭（Alt+F4 / 任务栏关闭）不经过前端 close 消息，
         // 在此执行与 close 消息一致的清理——仅取消尚未创建进程的启动流程。

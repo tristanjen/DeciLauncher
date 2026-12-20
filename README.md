@@ -39,6 +39,13 @@ Deci Launcher is a lightweight, cross-platform Minecraft launcher built with **C
 - **Closing the launcher does not close the game** — closing the launcher only cancels launches that have not finished; a running game keeps going. Only the "Close game" action terminates it.
 - **Crash analysis** — on abnormal exit, parses the latest crash report and explains likely causes (memory, graphics driver, mod conflicts, Java version, …) in Chinese or English, with the tail of the game output attached.
 
+### Game downloads
+
+- **Vanilla version downloads** — On the Downloads page, filter by release, snapshot, old beta, or old alpha, or search by version ID. Installed versions are marked, and the selected official vanilla version is installed into the current game directory. Mod loaders and modpacks are not installed yet.
+- **BMCLAPI mirror by default** — Version lists and game files try the BMCLAPI mirror first and fall back to Mojang's official servers. Choose official-first or official-only in Downloads or Settings. After a source succeeds, later files in that task are tried there first.
+- **Verified, non-destructive installs** — The launcher downloads the version JSON, client jar, libraries, assets, and logging configuration, checking their size and SHA1 against metadata. Existing shared files that match are reused, and an existing version is never overwritten. The version directory is staged under `.decilauncher-downloads/` in the game directory and moved into `versions/<id>/` only after full validation, so cancelling or failing leaves no half-installed version.
+- **Progress and cancellation** — Shows the metadata, file-download, and commit phases with byte/file progress and speed. You can cancel before the final commit; only one download runs at a time, and closing the launcher requests cancellation and cleans up the staging directory.
+
 ### Java and accounts
 
 - **Automatic Java detection** — scans `JAVA_HOME`, standard JDK locations (macOS `/Library/Java/JavaVirtualMachines`, Linux `/usr/lib/jvm`, …) and `PATH`, then matches the best runtime per game version. Warns when a manually selected Java is too old.
@@ -69,7 +76,7 @@ Deci Launcher is a lightweight, cross-platform Minecraft launcher built with **C
 
 ## Current limitations
 
-- **Downloads page is under construction** — the launcher scans and launches installed versions; it does not yet provide a graphical version download/install page. The download-source setting (BMCLAPI mirror / official) is reserved for future download and repair features.
+- **Vanilla downloads only** — the Downloads page installs official vanilla versions; mod loader installation, modpacks, and verifying or completing files of an existing installation are not supported yet.
 - **Offline accounts only** — Microsoft account login is not implemented yet.
 - **Beta** — the version matrix, UI, and behavior may still change; back up important data before relying on it.
 - **Unsigned macOS builds** — CI-produced `.app`/`.dmg` files are not Developer ID signed or notarized, so Gatekeeper may block the first launch. Locally built apps are not affected.
@@ -153,7 +160,13 @@ Only one instance may run at a time. Close the other instance and start again. C
 
 - Check that the instance directory at the top of the Games page points to the correct `.minecraft`.
 - Make sure `<instance directory>/versions/` contains at least one version directory with its JSON file.
-- The Downloads page is not finished yet; versions are not installed automatically.
+- If you just downloaded a version, check the download task panel for errors and retry; a cancelled or failed installation does not leave a half-installed version.
+
+### A version list or download fails
+
+- Check that your network can reach Mojang or BMCLAPI, and check the error code and message in the Downloads panel. The version list can be retried.
+- Try another download source in Downloads or Settings. The default mirror mode falls back to the official servers when the mirror fails; search the log for `[Downloads]` to see the failure details.
+- Files are adopted only after full verification. A failed task does not keep its unfinished files, and retrying downloads them again; resume is not supported.
 
 ### macOS says the app cannot be opened or is damaged
 

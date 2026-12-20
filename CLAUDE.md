@@ -15,9 +15,11 @@
 | `Program.Games.cs` | 读取 `.minecraft/versions/`、模组信息、图标解析 |
 | `Program.Launch.cs` | 启动流水线、进程监控、取消、关闭游戏 |
 | `Program.Crash.cs` | 崩溃报告解析与原因归类 |
+| `Program.Downloads.cs` | 游戏下载的 IPC 桥接（list/start/cancel/get-state）、协调器初始化、关闭清理 |
 | `Program.MacWindow.cs` | macOS AppKit 透明窗口补齐（Photino 未实现） |
 | `Program.Dpi.cs` / `Program.Native.cs` / `Program.Version.cs` / `Program.LaunchNatives.cs` | DPI、P/Invoke、版本、native 匹配 |
 | `Launching/` | 纯函数组件：参数模板、路径映射、WebView 参数、反射 fallback 等 |
+| `Downloading/` | 原版下载：下载源与镜像 URL、元数据/rules、下载计划、流式传输与校验、暂存安装、协调器 |
 | `Log.cs` / `AtomicFile.cs` / `GameLogBuffer.cs` / `GameMessages.cs` | 日志、原子写、游戏输出、消息常量 |
 | `UserInterface/` | Vue 3 + Tailwind CSS + Reka UI + Lucide + Vite 前端（`src/views`、`components`、`stores`、`i18n`、`native.ts`） |
 | `DeciLauncher.Tests/` | xUnit v4 测试 |
@@ -92,6 +94,16 @@ dotnet publish DeciLauncher.csproj -c Release -r osx-x64
 - 日志：`logs/latest.log`，滚动 3 份；配置目录不可写时回退到可执行文件旁 `logs/`。
 - 游戏目录解析：可执行文件旁的 `.minecraft` 存在时优先（便携）；否则 macOS 用 `~/.decilc/.minecraft`，Windows/Linux 仍用便携路径。
 - 路径必须用 `Path.Combine` / 现有平台抽象，不要硬编码 `\` / `/`。
+
+### 游戏下载
+
+- 下载页安装官方原版版本（版本 JSON、client jar、libraries/natives、asset index 与资源对象、logging 配置），不处理模组加载器安装器或整合包。前端在 `src/stores/downloads.ts`，页面与面板在 `views/DownloadsView.vue`、`components/downloads/`；后端入口是 `Program.Downloads.cs` 与 `Downloading/GameDownloadCoordinator.cs`。
+- 默认下载源是 **BMCLAPI 镜像**：前端 `stores/downloadSource.ts` 与后端 `DownloadManager` 的默认值都必须是 `mirror`。`list-game-versions` / `start-game-download` 都携带当次请求的 `source` 快照（`mirror` = BMCL→官方，`official-first` = 官方→BMCL，`official` = 仅官方）；不要改回只读取全局 `set-download-source`。一次请求成功后，同一 `DownloadClient` 后续文件优先使用成功的来源（粘性），取消后不保留队列。
+- 传输只允许 HTTPS 的已知 Mojang 主机和 `bmclapi2.bangbang93.com`，不要加入跳过 TLS 校验或任意主机回退。镜像映射：piston-meta/launchermeta/launcher/piston-data 路径不变，resources 加 `/assets`，libraries 加 `/maven`。每次请求带响应头超时 10 秒、响应体无进展超时 15 秒；每候选每轮最多尝试 2 次、最多 2 轮，不续传。超时/并发参数集中在 `DownloadTimeoutOptions`。
+- 下载计划必须为每个目标同时校验大小与 SHA1（SHA1 是 Minecraft 元数据协议要求），先评估 library rules（OS/arch），legacy natives 按平台选 classifier；下载到内存的清单有大小上限。`DownloadPaths` 拒绝逃出游戏目录的路径；不要把元数据中的 `path`、asset hash 或文件名直接拼到磁盘而不经它校验。
+- 安装拓扑：游戏目录的 `.decilauncher-downloads/<jobId>/{parts,version}` 是暂存；版本专属文件（JSON 与 jar）只在 `version/` 内组装，完整校验后对 `versions/<id>` 做最终目录移动。其他共享文件到目标后若校验一致可复用；正常结束/取消/失败都清理任务暂存，启动默认目录和新任务开始时清理遗留任务目录。已存在的版本目录必须拒绝，不能覆盖。`DownloadCancellationGate` 保证最终提交前取消生效，进入最终提交后取消无效并报完成；不要绕开闸门。
+- 全应用单任务（`GameDownloadCoordinator`）：同一时间只能有一个活动 job，最多 8 个文件并发；进度只统计已完整校验的文件字节（复用文件也计入），事件与 `get-game-download-state` 必须保持顺序，终态/进度/状态字段以 `UserInterface/src/messages.ts` 和协调器 JSON 为准。预检拒绝也发 `game-download-failed`（`jobId: null`）并记录 `lastTerminal`，但不能影响当前活动任务；任务创建成功时才清 `lastTerminal`。窗口 close 和 `WaitForClose` 后都调用 `ShutdownDownloads()`，有界等待并静音旧事件。
+- 下载文案和错误码须在前端 `zh-CN.ts` / `en-US.ts` 双语维护；新增 IPC 类型同步 `messages.ts` 与 `App.vue`。改动下载后端时补 `DeciLauncher.Tests/Download*.cs`（假 handler、不访问真实网络），前端补 `*.test.ts`。
 
 ### Release 裁剪与序列化
 
